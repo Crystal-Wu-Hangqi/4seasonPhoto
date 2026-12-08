@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600" viewBox="0 0 900 1600">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.00" stop-color="#bfe3f2"/><stop offset="0.50" stop-color="#f9dfe7"/><stop offset="1.00" stop-color="#f6b9cc"/></linearGradient></defs>
+<rect width="900" height="1600" fill="url(#g)"/>
+<circle cx="640" cy="360" r="120" fill="#fff6e8" opacity=".9"/><path d="M0 1100 Q220 900 450 1040 T900 980 V1600 H0Z" fill="#8fc49a"/><path d="M0 1240 Q260 1100 520 1220 T900 1180 V1600 H0Z" fill="#6aa97c"/><g fill="#f4a3bd"><circle cx="210" cy="620" r="150"/><circle cx="330" cy="540" r="120"/><circle cx="120" cy="520" r="100"/></g><rect x="205" y="700" width="26" height="420" fill="#6b4a3a"/>
+<text x="450" y="1500" text-anchor="middle" font-family="Songti SC, serif" font-size="34" letter-spacing="10" fill="#5b3044" opacity=".75">春 · 示例照片</text>
+</svg>

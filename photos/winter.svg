@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600" viewBox="0 0 900 1600">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.00" stop-color="#93b4d6"/><stop offset="0.50" stop-color="#cfe0ef"/><stop offset="1.00" stop-color="#f4f8fc"/></linearGradient></defs>
+<rect width="900" height="1600" fill="url(#g)"/>
+<circle cx="660" cy="330" r="100" fill="#ffffff" opacity=".9"/><path d="M0 1080 L260 760 L470 1000 L650 820 L900 1090 V1600 H0Z" fill="#b9cde2"/><path d="M0 1200 Q260 1100 520 1190 T900 1160 V1600 H0Z" fill="#ffffff"/><g fill="#3f6b5a"><path d="M180 1220 L250 1010 L320 1220Z"/><path d="M660 1230 L720 1050 L780 1230Z"/></g>
+<text x="450" y="1500" text-anchor="middle" font-family="Songti SC, serif" font-size="34" letter-spacing="10" fill="#35506b" opacity=".75">冬 · 示例照片</text>
+</svg>

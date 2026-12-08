@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600" viewBox="0 0 900 1600">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.00" stop-color="#f6d9a6"/><stop offset="0.50" stop-color="#f0b56a"/><stop offset="1.00" stop-color="#c9652b"/></linearGradient></defs>
+<rect width="900" height="1600" fill="url(#g)"/>
+<circle cx="250" cy="340" r="130" fill="#fff0cf" opacity=".85"/><path d="M0 1150 Q300 980 600 1120 T900 1060 V1600 H0Z" fill="#a8521f"/><path d="M0 1300 Q260 1180 520 1290 T900 1250 V1600 H0Z" fill="#7d3a16"/><g fill="#e08a2a"><circle cx="640" cy="640" r="170"/><circle cx="760" cy="560" r="120"/><circle cx="540" cy="540" r="110"/></g><rect x="632" y="740" width="28" height="430" fill="#4f2c18"/>
+<text x="450" y="1500" text-anchor="middle" font-family="Songti SC, serif" font-size="34" letter-spacing="10" fill="#fff3df" opacity=".75">秋 · 示例照片</text>
+</svg>

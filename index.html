@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#f4f0e8">
+<title>拆开 2026</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="app">
+
+  <section id="home" class="screen on">
+    <div class="orbs" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="home-inner">
+      <p class="eyebrow">2026 · FOUR SEASONS</p>
+      <h1>我把 2026<br>藏进了四季</h1>
+      <p class="sub">你会先拆到哪一个？</p>
+      <button id="btn-random" class="btn primary">随机拆一个季节</button>
+      <nav id="dots" class="dots" aria-label="直接选择季节"></nav>
+    </div>
+  </section>
+
+  <section id="play" class="screen">
+    <img id="photo" alt="这个季节的照片">
+    <div id="stage"></div>
+    <div id="note">
+      <p class="note-label"></p>
+      <p class="note-text"></p>
+      <div class="note-actions">
+        <button id="btn-again" class="btn glass">再拆一个</button>
+        <button id="btn-mine" class="btn glass ghost">做我的 2026</button>
+      </div>
+    </div>
+    <div id="tap-hint">轻点照片</div>
+    <div id="hint" role="status"></div>
+    <button id="btn-close" class="icon-btn" aria-label="回到首页">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>
+    </button>
+    <div id="card">
+      <p class="card-en"></p>
+      <p class="card-name"></p>
+      <p class="card-months"></p>
+    </div>
+  </section>
+
+  <div id="toast" role="status"></div>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
