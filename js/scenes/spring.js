@@ -208,15 +208,34 @@ function flowerSprite(half, dpr, pal) {
   return cv;
 }
 
+// 水光：从水面照片里取出亮的光网（白）和暗处（青绿），之后只画在花身上，
+// 花就和水处在同一片光里，而不是贴在水上。
+function lightLayer(img) {
+  const lw = 256, lh = Math.round(256 * img.naturalHeight / img.naturalWidth);
+  const cv = document.createElement('canvas');
+  cv.width = lw; cv.height = lh;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  c.drawImage(img, 0, 0, lw, lh);
+  const id = c.getImageData(0, 0, lw, lh), d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const L = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
+    const hi = clamp((L - 0.66) / 0.26, 0, 1);
+    if (hi > 0) { d[i] = 255; d[i + 1] = 255; d[i + 2] = 244; d[i + 3] = hi * hi * 235; }
+    else { d[i] = 24; d[i + 1] = 138; d[i + 2] = 140; d[i + 3] = clamp((0.66 - L) / 0.3, 0, 1) * 105; }
+  }
+  c.putImageData(id, 0, 0);
+  return cv;
+}
+
 // 影子：用贴图自己的轮廓投到水里（只留下 shadowBlur 画出的那层），花转影子也跟着转。
 function shadowOf(src, half, dpr) {
   const [cv, c] = blank(half, dpr);
   const S = cv.width;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.shadowColor = 'rgba(0,70,78,.8)';
-  c.shadowBlur = S * 0.05;
+  c.shadowBlur = S * 0.075;
   c.shadowOffsetX = S * 2;
-  c.drawImage(src, S * 0.05 - S * 2, S * 0.05, S * 0.9, S * 0.9);
+  c.drawImage(src, S * 0.08 - S * 2, S * 0.08, S * 0.84, S * 0.84);
   return cv;
 }
 
@@ -273,14 +292,6 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     gl.uniform1i(U.uWater, 2);
     gl.uniform1f(U.uHasWater, 0);
     gl.uniform1f(U.uWA, 1);
-    const water = new Image();
-    water.onload = () => {
-      if (!alive) return;
-      texture(gl, 2, water);
-      gl.uniform1f(U.uWA, water.naturalWidth / water.naturalHeight);
-      gl.uniform1f(U.uHasWater, 1);
-    };
-    water.src = WATER_SRC;
     gl.uniform2f(U.uRes, glCanvas.width, glCanvas.height);
     gl.uniform1f(U.uPA, iw / ih);
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
@@ -288,6 +299,18 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     // 没有 WebGL 的设备：退回成一层能擦开的水色，没有水波但玩法完整
     glCanvas.remove();
   }
+
+  let light = null;
+  const water = new Image();
+  water.onload = () => {
+    if (!alive) return;
+    light = lightLayer(water);
+    if (!gl) return;
+    texture(gl, 2, water);
+    gl.uniform1f(U.uWA, water.naturalWidth / water.naturalHeight);
+    gl.uniform1f(U.uHasWater, 1);
+  };
+  water.src = WATER_SRC;
 
   // ---------- 花 ----------
   const dpr = pixelRatio(2);
@@ -313,15 +336,18 @@ export function create({ root, photo, w, h, setHint, onDone }) {
   }
 
   const items = [];
+  // 一朵一朵随机摆：整朵都在画面里，彼此不叠在一起（否则看起来像半朵花）
   const scatter = (count, half, kind) => {
-    const cell = Math.sqrt(w * h / count);
-    for (let y = cell * 0.5; y < h + cell * 0.5; y += cell) {
-      for (let x = cell * 0.5; x < w + cell * 0.5; x += cell) {
+    for (let n = 0; n < count; n++) {
+      for (let tries = 0; tries < 60; tries++) {
+        const sc = rand(0.7, 1.12), r = half * sc;
+        const x = rand(r, w - r), y = rand(r, h - r);
+        if (items.some(q => Math.hypot(q.x - x, q.y - y) < (q.half * q.s + r) * 0.92)) continue;
         items.push({
-          x: x + rand(-cell, cell) * 0.75, y: y + rand(-cell, cell) * 0.75,
-          vx: 0, vy: 0, rot: rand(TAU), vr: rand(-0.15, 0.15),
-          s: rand(0.7, 1.12), ph: rand(TAU), kind, half, idx: Math.floor(rand(PALETTES.length)),
+          x, y, vx: 0, vy: 0, rot: rand(TAU), vr: rand(-0.15, 0.15),
+          s: sc, ph: rand(TAU), kind, half, idx: Math.floor(rand(PALETTES.length)),
         });
+        break;
       }
     }
   };
@@ -453,20 +479,34 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     }
     const alpha = finishing ? 1 - clamp((t - finishT) / 1.3, 0, 1) : 1;
     if (alpha > 0.01) {
-      for (let pass = 0; pass < 2; pass++) {
-        ctx.globalAlpha = (pass === 0 ? 0.45 : 1) * alpha;
+      // 先画花，再把水光只叠在花身上，最后把影子垫到花的下面
+      for (let pass = 1; pass >= 0; pass--) {
+        ctx.globalCompositeOperation = pass === 0 ? 'destination-over' : 'source-over';
+        ctx.globalAlpha = (pass === 0 ? 0.42 : 0.94) * alpha;      // 花瓣略微透一点水
         for (const p of items) {
           const m = p.half * 1.4;
           if (p.x < -m || p.x > w + m || p.y < -m || p.y > h + m) continue;
           const bob = 1 + Math.sin(t * 0.9 + p.ph) * 0.015;
           const r = p.rot + Math.sin(t * 0.6 + p.ph) * 0.06;
           const c = Math.cos(r) * p.s * bob, s = Math.sin(r) * p.s * bob;
-          const o = pass === 0 ? p.half * 0.09 : 0;
+          const o = pass === 0 ? p.half * 0.12 : 0;
           ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, (p.x + o) * dpr, (p.y + o * 1.3) * dpr);
           const img = pass === 0 ? flowerShadows[p.idx] : flowerSprites[p.idx];
           ctx.drawImage(img, -p.half, -p.half, p.half * 2, p.half * 2);
         }
+        if (pass === 1 && light && gl) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.globalCompositeOperation = 'source-atop';
+          const k = Math.max(w / light.width, h / light.height) * 1.16;
+          const lw = light.width * k, lh = light.height * k, ox = (w - lw) / 2, oy = (h - lh) / 2;
+          const mx = w * 0.035, my = h * 0.035, f = 0.5 + 0.5 * Math.sin(t * 0.5);
+          ctx.globalAlpha = (0.3 + 0.3 * f) * alpha;
+          ctx.drawImage(light, ox + Math.sin(t * 0.31) * mx, oy + Math.cos(t * 0.27) * my, lw, lh);
+          ctx.globalAlpha = (0.6 - 0.3 * f) * alpha;
+          ctx.drawImage(light, ox - Math.cos(t * 0.23) * mx, oy - Math.sin(t * 0.37) * my, lw, lh);
+        }
       }
+      ctx.globalCompositeOperation = 'source-over';
     }
     ctx.globalAlpha = 1;
 
