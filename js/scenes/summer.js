@@ -207,11 +207,13 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     ctx.drawImage(photo, s.sx, s.sy, s.sw, s.sh, rx, ry, rw, rh);
     ctx.restore();
 
-    // 伞：先画收起的，再画撑开的
+    // 伞
     ctx.globalAlpha = 1 - easeOut(clamp(fin * 2.2, 0, 1));
-    if (ctx.globalAlpha > 0.01) {
-      for (const u of umbrellas) if (u.state === 'closed') drawUmbrella(ctx, u, t);
-      for (const u of umbrellas) if (u.state !== 'closed') drawUmbrella(ctx, u, t);
+    const baseAlpha = ctx.globalAlpha;
+    for (const u of umbrellas) {             // 收起的伞直接消失，不留在照片上
+      if (u.state === 'closed') continue;
+      ctx.globalAlpha = baseAlpha * clamp(u.open * 3.5, 0, 1);
+      drawUmbrella(ctx, u, t);
     }
     ctx.globalAlpha = 1;
 
