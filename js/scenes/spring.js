@@ -1,10 +1,12 @@
 // 春：樱花漂在清透的池水上。手指划开花，水波荡开，水底的照片透出来。
-// 水面是一段 WebGL 片元着色器（折射 + 焦散光网 + 闪光），花是叠在上面的 2D 画布。
+// 水面是一段 WebGL 片元着色器：底图用真实水面照片 assets/water/pool.jpg，再加折射晃动、流动的光网和闪光；
+// 没有这张图时退回纯代码画的水。花是叠在上面的 2D 画布。
 // 花的贴图：assets/flowers/1.png … 6.png（透明背景的单朵花）存在就用它们，否则用代码画的花。
 import { TAU, clamp, rand, easeInOut, pixelRatio, makeCanvas, onPointer, loop, fadeOut } from '../util.js';
 
 const MAX_DROPS = 10;
 const ASSET_COUNT = 6;
+const WATER_SRC = 'assets/water/pool.jpg';
 
 const VERT = `
 attribute vec2 a;
@@ -15,8 +17,8 @@ const FRAG = `
 precision highp float;
 varying vec2 v;
 uniform vec2 uRes;
-uniform float uTime, uPA, uReveal;
-uniform sampler2D uPhoto, uMask;
+uniform float uTime, uPA, uReveal, uWA, uHasWater;
+uniform sampler2D uPhoto, uMask, uWater;
 uniform vec4 uDrops[${MAX_DROPS}];
 #define TAU 6.28318530718
 
@@ -42,6 +44,8 @@ void main(){
   vec2 g = vec2(0.);
   g += vec2(.8,.6)   * cos(dot(q,vec2(.8,.6))*8.   + uTime*1.0)     * .11;
   g += vec2(-.5,.86) * cos(dot(q,vec2(-.5,.86))*13. - uTime*1.3+1.7) * .07;
+  g += vec2(.3,-.95) * cos(dot(q,vec2(.3,-.95))*27. + uTime*1.9+.6)  * .035;
+  g += vec2(-.9,-.4) * cos(dot(q,vec2(-.9,-.4))*41. - uTime*2.3)     * .02;
   for(int i=0;i<${MAX_DROPS};i++){
     vec4 d = uDrops[i];
     float age = uTime - d.z;
@@ -68,18 +72,33 @@ void main(){
   float c2 = caustic(q*2.3 + 3.7 - g*.04, uTime*.7);
   float ca = c1*.75 + c2*.35;
 
-  vec3 shallow = vec3(.42,.83,.79), deepc = vec3(.08,.55,.57);
-  float depth = .5 + .5*sin(q.x*2.1+q.y*1.3+uTime*.12)*cos(q.y*2.7-q.x*.8);
-  vec3 pool = mix(deepc, shallow, depth*.55+.2) + min(ca*1.5,1.2)*vec3(.9,1.,.97);
-  pool = mix(pool, photo*vec3(.6,.95,.9), .07);
+  vec3 n = normalize(vec3(-g*2.2, 1.));
+  vec3 pool;
+  if(uHasWater > .5){
+    // 真实水面照片：跟着水波折射晃动，两份错开的取样慢慢交替，光网就像在流动
+    vec2 wv = v + off*2.2;
+    vec2 d1 = vec2(sin(q.y*5.+uTime*.55), cos(q.x*4.6-uTime*.47))*.007;
+    vec2 d2 = vec2(cos(q.y*3.7-uTime*.38), sin(q.x*4.1+uTime*.5))*.009;
+    vec2 a = wv + d1, b = vec2(1.-wv.x, wv.y)*.92 + vec2(.04,.03) + d2;
+    if(asp>uWA){ a.y=(a.y-.5)*(uWA/asp)+.5; b.y=(b.y-.5)*(uWA/asp)+.5; }
+    else       { a.x=(a.x-.5)*(asp/uWA)+.5; b.x=(b.x-.5)*(asp/uWA)+.5; }
+    vec3 wa = texture2D(uWater, a).rgb, wb = texture2D(uWater, b).rgb;
+    float k = .5 + .5*sin(uTime*.22);
+    pool = mix(wa, max(wa, wb), .1 + .14*k);
+    pool += ca*.16*vec3(.85,1.,.97);
+  } else {
+    vec3 shallow = vec3(.42,.83,.79), deepc = vec3(.08,.55,.57);
+    float depth = .5 + .5*sin(q.x*2.1+q.y*1.3+uTime*.12)*cos(q.y*2.7-q.x*.8);
+    pool = mix(deepc, shallow, depth*.55+.2) + min(ca*1.5,1.2)*vec3(.9,1.,.97);
+  }
+  pool = mix(pool, photo*vec3(.6,.95,.9), .05);
   vec3 seen = photo*(1.+ca*.32*calm) + vec3(.02,.06,.06)*calm;
   vec3 col = mix(pool, seen, clear);
 
   // 高光与碎闪
-  vec3 n = normalize(vec3(-g*2.2, 1.));
   float sp = pow(max(dot(n, normalize(vec3(.35,-.5,.8))),0.), 80.);
   float glint = smoothstep(.55,1.,c1) * smoothstep(.2,.9,c2);
-  col += (sp*.6 + glint*.7) * calm;
+  col += (sp*.5 + glint*.3) * calm;
   col += vec3(.9,1.,.98)*(m*(1.-m))*.2*calm;   // 清开区域边缘的一圈柔光
   gl_FragColor = vec4(col,1.);
 }`;
@@ -189,27 +208,15 @@ function flowerSprite(half, dpr, pal) {
   return cv;
 }
 
-function looseSprite(half, dpr, pal) {
+// 影子：用贴图自己的轮廓投到水里（只留下 shadowBlur 画出的那层），花转影子也跟着转。
+function shadowOf(src, half, dpr) {
   const [cv, c] = blank(half, dpr);
-  const R = half * 1.7;
-  c.translate(0, R * 0.5);
-  petalPath(c, R, 0.5);
-  const g = c.createLinearGradient(0, 0, 0, -R);
-  g.addColorStop(0, pal.mid);
-  g.addColorStop(1, pal.edge);
-  c.globalAlpha = 0.93;
-  c.fillStyle = g;
-  c.fill();
-  return cv;
-}
-
-function shadowSprite(half, dpr, k) {
-  const [cv, c] = blank(half, dpr);
-  const g = c.createRadialGradient(0, 0, half * k * 0.35, 0, 0, half * k);
-  g.addColorStop(0, 'rgba(0,70,78,.5)');
-  g.addColorStop(1, 'rgba(0,70,78,0)');
-  c.fillStyle = g;
-  c.beginPath(); c.arc(0, 0, half * k, 0, TAU); c.fill();
+  const S = cv.width;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.shadowColor = 'rgba(0,70,78,.8)';
+  c.shadowBlur = S * 0.05;
+  c.shadowOffsetX = S * 2;
+  c.drawImage(src, S * 0.05 - S * 2, S * 0.05, S * 0.9, S * 0.9);
   return cv;
 }
 
@@ -257,11 +264,23 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     pc.getContext('2d').drawImage(photo, 0, 0, pc.width, pc.height);
     texture(gl, 0, pc);
     texture(gl, 1, mask);
+    texture(gl, 2, mask);                 // 水面照片载入前先占位
 
     U = {};
-    for (const n of ['uRes', 'uTime', 'uPA', 'uReveal', 'uPhoto', 'uMask', 'uDrops']) U[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['uRes', 'uTime', 'uPA', 'uReveal', 'uPhoto', 'uMask', 'uDrops', 'uWater', 'uWA', 'uHasWater']) U[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(U.uPhoto, 0);
     gl.uniform1i(U.uMask, 1);
+    gl.uniform1i(U.uWater, 2);
+    gl.uniform1f(U.uHasWater, 0);
+    gl.uniform1f(U.uWA, 1);
+    const water = new Image();
+    water.onload = () => {
+      if (!alive) return;
+      texture(gl, 2, water);
+      gl.uniform1f(U.uWA, water.naturalWidth / water.naturalHeight);
+      gl.uniform1f(U.uHasWater, 1);
+    };
+    water.src = WATER_SRC;
     gl.uniform2f(U.uRes, glCanvas.width, glCanvas.height);
     gl.uniform1f(U.uPA, iw / ih);
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
@@ -274,11 +293,9 @@ export function create({ root, photo, w, h, setHint, onDone }) {
   const dpr = pixelRatio(2);
   const cv = makeCanvas(root, w, h, dpr);
   const ctx = cv.getContext('2d');
-  const fHalf = clamp(minDim * 0.15, 46, 92);     // 整朵花的半径
-  const pHalf = fHalf * 0.36;                     // 散落花瓣
+  const fHalf = clamp(minDim * 0.14, 44, 96);     // 整朵花的半径
   const flowerSprites = PALETTES.map(p => flowerSprite(fHalf, dpr, p));
-  const looseSprites = PALETTES.map(p => looseSprite(pHalf, dpr, p));
-  const fShadow = shadowSprite(fHalf, dpr, 0.95), pShadow = shadowSprite(pHalf, dpr, 0.9);
+  const flowerShadows = flowerSprites.map(sp => shadowOf(sp, fHalf, dpr));
 
   // 如果放了透明背景的花朵图片，就换成图片
   for (let i = 0; i < ASSET_COUNT; i++) {
@@ -288,7 +305,9 @@ export function create({ root, photo, w, h, setHint, onDone }) {
       const [c2, x2] = blank(fHalf, dpr);
       const s = (fHalf * 2) / Math.max(img.naturalWidth, img.naturalHeight);
       x2.drawImage(img, -img.naturalWidth * s / 2, -img.naturalHeight * s / 2, img.naturalWidth * s, img.naturalHeight * s);
-      if (i < PALETTES.length) flowerSprites[i] = c2; else flowerSprites.push(c2);
+      const k = i < PALETTES.length ? i : flowerSprites.length;
+      flowerSprites[k] = c2;
+      flowerShadows[k] = shadowOf(c2, fHalf, dpr);
     };
     img.src = `assets/flowers/${i + 1}.png`;
   }
@@ -299,15 +318,15 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     for (let y = cell * 0.5; y < h + cell * 0.5; y += cell) {
       for (let x = cell * 0.5; x < w + cell * 0.5; x += cell) {
         items.push({
-          x: x + rand(-cell, cell) * 0.45, y: y + rand(-cell, cell) * 0.45,
+          x: x + rand(-cell, cell) * 0.75, y: y + rand(-cell, cell) * 0.75,
           vx: 0, vy: 0, rot: rand(TAU), vr: rand(-0.15, 0.15),
-          s: rand(0.78, 1.12), ph: rand(TAU), kind, half, idx: Math.floor(rand(PALETTES.length)),
+          s: rand(0.7, 1.12), ph: rand(TAU), kind, half, idx: Math.floor(rand(PALETTES.length)),
         });
       }
     }
   };
-  scatter(clamp(Math.round(w * h / 3600), 40, 150), pHalf, 0);
-  scatter(clamp(Math.round(w * h / 8200), 22, 70), fHalf, 1);
+  // 只有整朵的花，疏疏地漂着，露出大片水面
+  scatter(clamp(Math.round(w * h / (fHalf * fHalf * 7.5)), 8, 40), fHalf, 1);
 
   // ---------- 交互 ----------
   const ptr = { x: 0, y: 0, vx: 0, vy: 0, down: false, lastT: 0, lastDrop: 0 };
@@ -435,16 +454,16 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     const alpha = finishing ? 1 - clamp((t - finishT) / 1.3, 0, 1) : 1;
     if (alpha > 0.01) {
       for (let pass = 0; pass < 2; pass++) {
-        ctx.globalAlpha = (pass === 0 ? 0.55 : 1) * alpha;
+        ctx.globalAlpha = (pass === 0 ? 0.45 : 1) * alpha;
         for (const p of items) {
           const m = p.half * 1.4;
           if (p.x < -m || p.x > w + m || p.y < -m || p.y > h + m) continue;
           const bob = 1 + Math.sin(t * 0.9 + p.ph) * 0.015;
           const r = p.rot + Math.sin(t * 0.6 + p.ph) * 0.06;
           const c = Math.cos(r) * p.s * bob, s = Math.sin(r) * p.s * bob;
-          const o = pass === 0 ? p.half * 0.16 : 0;
+          const o = pass === 0 ? p.half * 0.09 : 0;
           ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, (p.x + o) * dpr, (p.y + o * 1.3) * dpr);
-          const img = pass === 0 ? (p.kind ? fShadow : pShadow) : (p.kind ? flowerSprites[p.idx] : looseSprites[p.idx]);
+          const img = pass === 0 ? flowerShadows[p.idx] : flowerSprites[p.idx];
           ctx.drawImage(img, -p.half, -p.half, p.half * 2, p.half * 2);
         }
       }
