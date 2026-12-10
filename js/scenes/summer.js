@@ -1,7 +1,65 @@
-// 夏：从空中俯看海边。沙滩上铺着一张照片，被黄色遮阳伞挡住，点一下收起一把伞。
+// 夏：海边。背景是一张真实的海滩照片（虚化的海 + 近处的沙丘），海面上的光斑一直在闪、在漂；
+// 前景沙滩上斜插着一把黄白条纹的大遮阳伞，伞下放着一颗大青椰子。
+// 点一下椰子削掉一层盖子（青皮顶 → 白椰尖 → 开小口 → 开大口），一共四下；盖子掉在沙滩上。
+// 第四下开出大口，照片从里面往上滑出来，再铺满全屏。
+// 素材：assets/beach/bg.jpg（背景照片）、sand.png（同一张照片里的沙丘，盖在光斑上面）、umbrella.png（从另一张照片里抠出来的伞）；
+//       assets/coconut/ 是从一张“椰子一步步削开”的图里拆出来的：body0–4.png 五个阶段的椰子身，lid1–4.png 四个盖子，
+//       front.png 是开口前沿以下的那一半（盖在照片上面）。
 import { TAU, clamp, lerp, rand, easeOut, easeInOut, pixelRatio, makeCanvas, coverRect, onPointer, loop, fadeOut } from '../util.js';
+import { noiseLoop, slice } from '../audio.js';
 
-const LIGHT = -2.2; // 光从左上方来
+// 五个椰子身同一个画布：420×480，底部对齐、最宽处一样宽（原图里大小不一，cut.py 统一过）。下面的数字都是这张画布里的像素位置。
+const IW = 420, IH = 480, BODY_W = 394;
+const BODY_CX = 210, BODY_BOTTOM = 472;      // 椰子的中线和着地点
+const HOLE_Y = 110, HOLE_RY = 40;            // 开口（椰子水面）椭圆的中心和半高
+const CARD_W = 196;                          // 照片的宽度（比开口略窄）
+const TOPS = [18, 46, 47, 45, 57];           // 每个阶段椰子顶的位置
+const LID_SIZE = [[247, 84], [253, 100], [276, 113], [286, 127]];
+const STAGES = 4;
+// 伞的图 990×811：杆底在最下面、x=411 的地方
+const UW = 990, UH = 811, POLE_X = 411;
+// 背景照片 1080×1548；sand.png 是它从第 843 行往下的那一截（1080×705），沙丘的轮廓大约在第 880 行
+const BW = 1080, BH = 1548, SAND_Y0 = 843, SH = 705, RIDGE = 880, SEA_TOP = 250;
+
+const load = src => { const i = new Image(); i.src = src; return i; };
+const BODY = [0, 1, 2, 3, 4].map(i => load(`assets/coconut/body${i}.png`)), FRONT = load('assets/coconut/front.png');
+const LID = [1, 2, 3, 4].map(i => load(`assets/coconut/lid${i}.png`));
+const BG = load('assets/beach/bg.jpg'), SAND = load('assets/beach/sand.png'), UMBRELLA = load('assets/beach/umbrella.png');
+const ready = i => i.complete && i.naturalWidth > 0;
+
+// 让棚拍的椰子融进沙滩：整体染一点暖色，背光的右侧和靠近沙子的下半截压暗并带上沙子的反光；
+// 椰子身的底边再用一排不规则的软点擦掉，看起来是陷在沙里，而不是一条整齐的边贴在沙上。
+// 每张图只处理一次，结果存起来。
+const gradedCache = new Map();
+function graded(im, body) {
+  if (!ready(im)) return null;
+  let c = gradedCache.get(im);
+  if (c) return c;
+  const W = im.naturalWidth, H = im.naturalHeight;
+  c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.drawImage(im, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(255,176,92,.11)'; g.fillRect(0, 0, W, H);                 // 午后的暖光
+  let gr = g.createLinearGradient(W * 0.3, 0, W, 0);                               // 太阳在左上，右边背光
+  gr.addColorStop(0, 'rgba(70,40,12,0)'); gr.addColorStop(1, `rgba(70,40,12,${body ? 0.3 : 0.16})`);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  if (body) {
+    gr = g.createLinearGradient(0, H * 0.52, 0, BODY_BOTTOM);                      // 越靠近沙子越暗、越偏沙色
+    gr.addColorStop(0, 'rgba(120,78,34,0)'); gr.addColorStop(0.7, 'rgba(120,78,34,.34)'); gr.addColorStop(1, 'rgba(70,40,14,.74)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'destination-out';
+    for (let x = 70; x <= 350; x += 9) {                                           // 陷进沙里的底边
+      const n = Math.sin(x * 12.9898) * 43758.5453, f = n - Math.floor(n);
+      const r = 11 + f * 11, y = BODY_BOTTOM + 5 - f * 5;
+      const rg = g.createRadialGradient(x, y, r * 0.35, x, y, r);
+      rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    }
+  }
+  gradedCache.set(im, c);
+  return c;
+}
 
 function roundRect(c, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -14,206 +72,239 @@ function roundRect(c, x, y, w, h, r) {
   c.closePath();
 }
 
-function sandTexture(w, h) {
-  const cv = document.createElement('canvas');
-  cv.width = Math.ceil(w); cv.height = Math.ceil(h);
-  const c = cv.getContext('2d');
-  const g = c.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#ead9b8');
-  g.addColorStop(0.4, '#f1e2c6');
-  g.addColorStop(1, '#ecd9b6');
-  c.fillStyle = g;
-  c.fillRect(0, 0, w, h);
-  const n = Math.round(w * h / 90);
-  for (let i = 0; i < n; i++) {
-    c.fillStyle = Math.random() < 0.5 ? 'rgba(140,105,60,.10)' : 'rgba(255,255,255,.22)';
-    c.fillRect(rand(w), rand(h), rand(0.6, 1.6), rand(0.6, 1.6));
-  }
-  for (let i = 0; i < 26; i++) {   // 沙面起伏的柔和明暗
-    const x = rand(w), y = rand(h), r = rand(40, 130);
-    const rg = c.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, i % 2 ? 'rgba(255,255,255,.10)' : 'rgba(150,115,65,.07)');
-    rg.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = rg;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  return cv;
-}
-
-function drawUmbrella(c, u, t) {
-  const o = u.open;
-  const R = u.R * (0.17 + 0.83 * o);
-  const n = 8;
-  const depth = lerp(0.46, 0.075, o);            // 收起时伞沿向内折成星形
-  const rot = u.rot + (1 - o) * 1.1 + Math.sin(t * 0.7 + u.ph) * 0.012 * o;
-
-  // 影子
-  const sx = u.x + R * 0.16 + 6 * o, sy = u.y + R * 0.2 + 8 * o;
-  const sg = c.createRadialGradient(sx, sy, 0, sx, sy, R * 1.1);
-  sg.addColorStop(0, 'rgba(70,45,10,.34)');
-  sg.addColorStop(0.72, 'rgba(70,45,10,.28)');
-  sg.addColorStop(1, 'rgba(70,45,10,0)');
-  c.fillStyle = sg;
-  c.beginPath(); c.arc(sx, sy, R * 1.1, 0, TAU); c.fill();
-
-  for (let i = 0; i < n; i++) {
-    const a0 = rot + i * TAU / n, a1 = rot + (i + 1) * TAU / n, am = (a0 + a1) / 2;
-    c.beginPath();
-    c.moveTo(u.x, u.y);
-    c.lineTo(u.x + Math.cos(a0) * R, u.y + Math.sin(a0) * R);
-    c.quadraticCurveTo(
-      u.x + Math.cos(am) * R * (1 - depth), u.y + Math.sin(am) * R * (1 - depth),
-      u.x + Math.cos(a1) * R, u.y + Math.sin(a1) * R);
-    c.closePath();
-    c.fillStyle = i % 2 ? u.c1 : u.c2;
-    c.fill();
-    const lit = 0.5 + 0.5 * Math.cos(am - LIGHT);
-    c.fillStyle = lit > 0.5 ? `rgba(255,255,255,${(lit - 0.5) * 0.36})` : `rgba(135,80,0,${(0.5 - lit) * 0.42})`;
-    c.fill();
-  }
-  c.strokeStyle = 'rgba(150,95,10,.32)';
-  c.lineWidth = 1;
-  c.beginPath();
-  for (let i = 0; i < n; i++) {
-    const a = rot + i * TAU / n;
-    c.moveTo(u.x, u.y);
-    c.lineTo(u.x + Math.cos(a) * R, u.y + Math.sin(a) * R);
-  }
-  c.stroke();
-  c.fillStyle = '#fff8e0';
-  c.beginPath(); c.arc(u.x, u.y, Math.max(2.5, u.R * 0.045), 0, TAU); c.fill();
-}
-
 export function create({ root, photo, w, h, setHint, onDone }) {
   const dpr = pixelRatio(2);
+  const iw = photo.naturalWidth || 900, ih = photo.naturalHeight || 1600;
   const cv = makeCanvas(root, w, h, dpr);
   const ctx = cv.getContext('2d');
-  const sand = sandTexture(w, h);
-  const seaH = h * 0.25;
-  const iw = photo.naturalWidth || 900, ih = photo.naturalHeight || 1600;
 
-  // 铺在沙滩上的照片
-  const landscape = w > h;
-  const mat = landscape
-    ? { x: w * 0.2, y: h * 0.36, w: w * 0.6, h: h * 0.54 }
-    : { x: w * 0.085, y: h * 0.335, w: w * 0.83, h: h * 0.555 };
+  // ---------- 布局：背景照片铺满屏幕、底边对齐，其余东西都按它的比例摆 ----------
+  const bs = Math.max(w / BW, h / BH);
+  const bgW = BW * bs, bgH = BH * bs, bgX = (w - bgW) / 2, bgY = h - bgH;
+  const baseY = h * 0.935;                                           // 椰子着地的那条线
+  const cw = clamp(Math.min(w * 0.76, h * 0.37), 170, 560), k = cw / BODY_W;   // 椰子图片像素 → 屏幕
+  const ix = w * 0.5 - BODY_CX * k, iy = baseY - BODY_BOTTOM * k;
+  const us = Math.min(w * 1.3, h * 0.9) / UW, uh = UH * us;       // 伞：比椰子大得多，把椰子罩在下面
+  const poleX = w * 0.5 - cw * 0.14, poleY = baseY - cw * 0.45;   // 杆底插在椰子后面的沙里，被椰子挡住
+  const P = (x, y) => [ix + x * k, iy + y * k];
+  const [holeX, waterY] = P(BODY_CX, HOLE_Y + HOLE_RY);   // 照片在这条线以下的部分看不见；再往上由 front.png 的弧形边挡住
+  const cw0 = CARD_W * k, ch0 = cw0 * 1.36;
 
-  // 遮阳伞：按格子排，半径略大于格子对角线的一半，保证整张照片被盖住
-  const cols = landscape ? 3 : 2, rows = landscape ? 2 : 3;
-  const cw = mat.w / cols, ch = mat.h / rows;
-  const baseR = Math.hypot(cw, ch) / 2 * 1.14;
-  const palettes = [['#f7c62f', '#f3b71c'], ['#f8cd3a', '#fdeaa6'], ['#f5c127', '#f0b318']];
-  const umbrellas = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const p = palettes[(r + c) % palettes.length];
-      umbrellas.push({
-        x: mat.x + cw * (c + 0.5) + rand(-5, 5), y: mat.y + ch * (r + 0.5) + rand(-5, 5),
-        R: baseR * rand(1, 1.08), rot: rand(TAU), ph: rand(TAU),
-        c1: p[0], c2: p[1], open: 1, state: 'open', t0: 0,
-      });
-    }
-  }
+  // 海面上的光斑：和照片里虚化的光斑一个样子（一个个柔和的圆），各自忽明忽暗、慢慢漂
+  const sparks = [];
+  const place = sp => {
+    do { sp.u = rand(0, 1); sp.v = Math.pow(rand(0, 1), 0.8); } while (sp.u > 0.62 && sp.v < 0.22);   // 右上角是棕榈叶，不放
+    sp.r = rand(13, 30) * (0.75 + 0.5 * sp.v);                      // 越靠近岸边越大
+  };
+  for (let i = 0; i < 54; i++) { const sp = { ph: rand(TAU), w: rand(0.5, 1.5), cyc: -1 }; place(sp); sparks.push(sp); }
 
-  let time = 0, closed = 0, finaleT = -1, done = false;
+  let time = 0, cutT = -1, done = false, stage = 0, flashT = -9;
+  const lids = [];                                                  // 削下来的盖子：飞出去，落在沙滩上
+  const drops = [];                                                 // 溅出来的椰子水
+  const surf = noiseLoop({ type: 'lowpass', freq: 600, q: 0.5 });   // 海浪声：一阵一阵地涌上来
 
   const off = onPointer(root, {
     down(p) {
-      if (finaleT >= 0) return;
-      for (let i = umbrellas.length - 1; i >= 0; i--) {
-        const u = umbrellas[i];
-        if (u.state === 'open' && Math.hypot(p.x - u.x, p.y - u.y) < u.R) {
-          u.state = 'closing'; u.t0 = time;
-          setHint('');
-          break;
+      if (stage >= STAGES) return;
+      const [bx, by] = P(BODY_CX, 270);
+      if (Math.hypot(p.x - bx, p.y - by) > cw * 0.75) return;
+      const [lw, lh] = LID_SIZE[stage], [lx, ly] = P(BODY_CX, TOPS[stage] + lh * 0.5);
+      const dir = stage % 2 ? 1 : -1, u = cw / 240;                 // 一左一右地掉，后掉的叠在先掉的上面
+      lids.push({ im: LID[stage], lw: lw * k, lh: lh * k, x: lx, y: ly, vx: dir * rand(70, 100) * u, vy: -rand(430, 520) * u,
+        rot: 0, vr: dir * rand(3, 5), ground: baseY - (rand(0, 0.04) + (stage >> 1) * 0.1) * cw, rest: false });
+      stage++;
+      flashT = time;
+      slice();
+      if (stage >= 3) {                                             // 开了口，椰子水溅出来
+        for (let i = 0; i < (stage === STAGES ? 26 : 10); i++) {
+          const a = -Math.PI / 2 + rand(-0.9, 0.9), s = rand(120, 420) * u;
+          drops.push({ x: holeX + rand(-60, 60) * k, y: waterY - 50 * k, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: rand(1.5, 4.5), life: 1, delay: rand(0.05, 0.18) });
         }
       }
+      if (stage === STAGES) { cutT = time; setHint(''); }
+      else setHint('再点一下');
     },
   });
 
-  function shore(x, t, k = 0) {
-    return seaH + Math.sin(t * 0.55 - k * 0.5) * 15
-      + Math.sin(x * 0.012 + t * 0.7 + k) * 9 + Math.sin(x * 0.031 - t * 1.1 + k * 2) * 4;
-  }
-
-  function seaPath(t, k, dy) {
-    ctx.beginPath();
-    ctx.moveTo(0, -2);
-    for (let x = 0; x <= w + 8; x += 8) ctx.lineTo(x, shore(x, t, k) + dy);
-    ctx.lineTo(w, -2);
-    ctx.closePath();
-  }
-
-  function shoreLine(t, k, dy) {
-    ctx.beginPath();
-    for (let x = -8; x <= w + 8; x += 8) {
-      const y = shore(x, t, k) + dy;
-      x < 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  // 椰子脚下拥起来的一小圈沙：从背景照片的同一个位置取沙子的纹理，压暗（在椰子的影子里），盖在椰子底边上
+  let mound = null;
+  const mx = ix + IW * k * 0.1, mw = IW * k * 0.8, mh = cw * 0.16, my = baseY - mh * 0.62;
+  function buildMound() {
+    const c = document.createElement('canvas'); c.width = Math.ceil(mw * dpr); c.height = Math.ceil(mh * dpr);
+    const g = c.getContext('2d');
+    g.scale(dpr, dpr);
+    g.drawImage(BG, bgX - mx, bgY - my, bgW, bgH);
+    g.fillStyle = 'rgba(70,40,14,.66)'; g.fillRect(0, 0, mw, mh);
+    g.globalCompositeOperation = 'destination-in';
+    const m = document.createElement('canvas'); m.width = c.width; m.height = c.height;
+    const q = m.getContext('2d');
+    q.scale(dpr, dpr);
+    for (let i = 0; i <= 26; i++) {
+      const u = i / 26, n = Math.sin(i * 78.233) * 43758.5453, f = n - Math.floor(n);
+      const x = mw * (0.14 + 0.72 * u), r = cw * (0.03 + 0.028 * f) * (0.65 + 0.35 * Math.sin(u * Math.PI));
+      const y = mh * 0.62 + cw * 0.012 - r * 0.2 - Math.pow(Math.abs(u - 0.5) * 2, 2.2) * cw * 0.035;   // 两头顺着椰子底的弧度往上翘
+      const rg = q.createRadialGradient(x, y, r * 0.2, x, y, r);
+      rg.addColorStop(0, 'rgba(0,0,0,.95)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      q.fillStyle = rg; q.beginPath(); q.arc(x, y, r, 0, TAU); q.fill();
     }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(m, 0, 0);
+    return c;
   }
-
+  const img = (im, a = 1) => { const c = graded(im, true); if (c && a > 0) { ctx.globalAlpha = a; ctx.drawImage(c, ix, iy, IW * k, IH * k); ctx.globalAlpha = 1; } };
+  function softShadow(x, y, rx, ry, a) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+    g.addColorStop(0, `rgba(80,45,15,${a})`);
+    g.addColorStop(1, 'rgba(80,45,15,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
   const stop = loop((dt, t) => {
     time = t;
-    for (const u of umbrellas) {
-      if (u.state === 'closing') {
-        const k = clamp((t - u.t0) / 0.6, 0, 1);
-        u.open = 1 - easeInOut(k);
-        if (k >= 1) { u.state = 'closed'; closed++; }
-      }
-    }
-    if (closed === umbrellas.length && finaleT < 0) finaleT = t + 0.45;
-    const fin = finaleT >= 0 ? easeInOut(clamp((t - finaleT) / 1.3, 0, 1)) : 0;
+    const sp = cutT >= 0 ? t - cutT : -1;
+    const fin = sp >= 0 ? easeInOut(clamp((sp - 2.3) / 1.3, 0, 1)) : 0;
+    const ph = (t / 6.5) % 1, up = ph < 0.36 ? Math.sin(ph / 0.36 * Math.PI / 2) : Math.cos((ph - 0.36) / 0.64 * Math.PI / 2);
+    const rush = ph < 0.36 ? up : up * 0.45;
+    surf.set((0.03 + 0.15 * rush * rush) * (1 - fin), 380 + 1500 * rush);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.drawImage(sand, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, w, h);
+    const fade = 1 - easeOut(clamp(fin * 2, 0, 1));
 
-    // 湿沙 → 海水 → 浪花
-    seaPath(t - 1.6, 0, 26);
-    ctx.fillStyle = 'rgba(176,142,96,.34)';
-    ctx.fill();
-    seaPath(t, 0, 0);
-    const sg = ctx.createLinearGradient(0, 0, 0, seaH + 30);
-    sg.addColorStop(0, '#1c9aa5');
-    sg.addColorStop(0.6, '#45bdb8');
-    sg.addColorStop(1, '#9fe3d6');
-    ctx.fillStyle = sg;
-    ctx.fill();
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 4; i++) {   // 海面上几道浅浅的波光
-      shoreLine(t * 0.8 + i, i * 1.3, -seaH * (0.2 + i * 0.2));
-      ctx.strokeStyle = `rgba(255,255,255,${0.1 + i * 0.02})`;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    // 背景照片
+    if (ready(BG)) ctx.drawImage(BG, bgX, bgY, bgW, bgH);
+    else {
+      const g0 = ctx.createLinearGradient(0, 0, 0, h);
+      g0.addColorStop(0, '#bfe0ee'); g0.addColorStop(0.5, '#8fc8e6'); g0.addColorStop(0.56, '#e8c898'); g0.addColorStop(1, '#d9a868');
+      ctx.fillStyle = g0; ctx.fillRect(0, 0, w, h);
     }
-    shoreLine(t, 0, -16); ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 3; ctx.stroke();
-    shoreLine(t, 0, -5); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 5; ctx.stroke();
-    shoreLine(t, 0, 1); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 7; ctx.stroke();
-
-    // 照片：最后从沙滩上放大到铺满全屏
-    const border = lerp(7, 0, fin);
-    const rx = lerp(mat.x, 0, fin), ry = lerp(mat.y, 0, fin);
-    const rw = lerp(mat.w, w, fin), rh = lerp(mat.h, h, fin);
+    // 海面在动：一道道横着的亮带慢慢扫过去，光斑此起彼伏
     ctx.save();
-    ctx.shadowColor = 'rgba(80,55,15,.35)';
-    ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
-    ctx.fillStyle = '#fffdf7';
-    roundRect(ctx, rx - border, ry - border, rw + border * 2, rh + border * 2, lerp(10, 0, fin));
-    ctx.fill();
-    ctx.restore();
-    const s = coverRect(iw, ih, rw, rh);
-    ctx.save();
-    roundRect(ctx, rx, ry, rw, rh, lerp(5, 0, fin));
-    ctx.clip();
-    ctx.drawImage(photo, s.sx, s.sy, s.sw, s.sh, rx, ry, rw, rh);
+    ctx.beginPath(); ctx.rect(0, bgY + (SEA_TOP - 40) * bs, w, (RIDGE - SEA_TOP + 60) * bs); ctx.clip();
+    ctx.globalCompositeOperation = 'screen';
+    const seaTop = bgY + SEA_TOP * bs, seaH = (RIDGE - 30 - SEA_TOP) * bs;
+    for (let i = 0; i < 4; i++) {                 // 涌过来的亮带
+      const ph = (t * 0.045 + i / 4) % 1, y = seaTop + seaH * ph, bh = seaH * (0.05 + 0.07 * ph);
+      const g = ctx.createLinearGradient(0, y - bh, 0, y + bh);
+      const a = 0.16 * Math.sin(ph * Math.PI);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, y - bh, w, bh * 2);
+    }
+    for (const sp of sparks) {
+      const cyc = Math.floor((t * sp.w + sp.ph) / TAU);
+      if (cyc !== sp.cyc) { if (sp.cyc >= 0) place(sp); sp.cyc = cyc; }      // 每暗下去一次就换个地方再亮
+      const a = Math.pow(Math.max(0, Math.sin(t * sp.w + sp.ph)), 1.5) * 0.62;
+      if (a < 0.01) continue;
+      const x = bgX + sp.u * bgW + Math.sin(t * 0.3 + sp.ph) * 6, y = seaTop + sp.v * seaH, r = sp.r * bs;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(240,249,255,${a * 0.8})`);
+      g.addColorStop(0.78, `rgba(240,249,255,${a})`);                       // 虚化的光斑边上比中间略亮
+      g.addColorStop(1, 'rgba(240,249,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    }
     ctx.restore();
 
-    // 伞
-    ctx.globalAlpha = 1 - easeOut(clamp(fin * 2.2, 0, 1));
-    const baseAlpha = ctx.globalAlpha;
-    for (const u of umbrellas) {             // 收起的伞直接消失，不留在照片上
-      if (u.state === 'closed') continue;
-      ctx.globalAlpha = baseAlpha * clamp(u.open * 3.5, 0, 1);
-      drawUmbrella(ctx, u, t);
+    // 沙丘盖回到光斑上面
+    if (ready(SAND)) ctx.drawImage(SAND, bgX, bgY + SAND_Y0 * bs, bgW, SH * bs);
+
+    // 伞：先在沙上落一大片伞影（椰子就在这片阴凉里），伞被海风吹得轻轻晃
+    softShadow(poleX + UW * us * 0.2, poleY + uh * 0.1, UW * us * 0.5, UW * us * 0.13, 0.34);
+    if (ready(UMBRELLA)) {
+      ctx.save();
+      ctx.translate(poleX, poleY);
+      ctx.rotate(Math.sin(t * 0.9) * 0.01 + Math.sin(t * 2.3) * 0.003);
+      ctx.drawImage(UMBRELLA, -POLE_X * us, -uh, UW * us, uh);
+      ctx.restore();
+    }
+
+    // 椰子
+    {
+      const [sx, sy] = P(BODY_CX + 45, BODY_BOTTOM - 10);              // 照片里太阳在左上，影子落向右边
+      softShadow(sx + cw * 0.08, sy, cw * 0.82, cw * 0.17, 0.6);
+      softShadow(ix + BODY_CX * k, baseY - cw * 0.012, cw * 0.44, cw * 0.065, 0.8);   // 贴着地的那一圈最暗
+    }
+    img(BODY[stage]);
+
+    // 照片：从豁口里往上滑出来（出水线以下的部分看不见），停一下，再铺满全屏
+    if (sp > 0.35) {
+      const rise = easeOut(clamp((sp - 0.35) / 1.25, 0, 1));
+      const top0 = lerp(waterY, waterY - ch0 * 0.94, rise);      // 照片上边在屏幕上的位置
+      const pw = lerp(cw0, w, fin), ph2 = lerp(ch0, h, fin);
+      const px = lerp(holeX, w / 2, fin), py = lerp(top0 + ch0 / 2, h / 2, fin);
+      const border = lerp(4, 0, fin);
+      ctx.save();
+      if (fin <= 0) { ctx.beginPath(); ctx.rect(0, 0, w, waterY); ctx.clip(); }
+      ctx.translate(px, py);
+      ctx.fillStyle = '#fffdf7';
+      roundRect(ctx, -pw / 2 - border, -ph2 / 2 - border, pw + border * 2, ph2 + border * 2, lerp(7, 0, fin));
+      ctx.fill();
+      const cr = coverRect(iw, ih, pw, ph2);
+      roundRect(ctx, -pw / 2, -ph2 / 2, pw, ph2, lerp(4, 0, fin));
+      ctx.clip();
+      ctx.drawImage(photo, cr.sx, cr.sy, cr.sw, cr.sh, -pw / 2, -ph2 / 2, pw, ph2);
+      ctx.restore();
+      img(FRONT, fade);
+    }
+
+    if (!mound && ready(BG)) mound = buildMound();
+    if (mound && fade > 0) { ctx.globalAlpha = fade; ctx.drawImage(mound, mx, my, mw, mh); ctx.globalAlpha = 1;
+      softShadow(ix + BODY_CX * k, baseY - cw * 0.03, cw * 0.4, cw * 0.045, 0.4 * fade); }   // 椰子底和沙交界的地方最暗
+
+    // 盖子：翻着飞出去，落到沙滩上弹一下、躺平
+    for (const L of lids) {
+      if (!L.rest) {
+        L.vy += 1700 * (cw / 240) * dt; L.x += L.vx * dt; L.y += L.vy * dt; L.rot += L.vr * dt;
+        if (L.y > L.ground && L.vy > 0) {
+          L.y = L.ground;
+          if (L.vy < 160) { L.rest = true; L.target = Math.round(L.rot / Math.PI) * Math.PI; }
+          else { L.vy *= -0.28; L.vx *= 0.45; L.vr *= 0.35; }
+        }
+      } else L.rot = lerp(L.rot, L.target, Math.min(1, dt * 10));
+      const lc = graded(L.im, false);
+      if (!lc || fade <= 0) continue;
+      if (L.y > L.ground - L.lh) softShadow(L.x + L.lw * 0.08, L.ground + L.lh * 0.3, L.lw * 0.6, L.lw * 0.12, 0.4 * fade);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(L.x, L.y);
+      ctx.rotate(L.rot);
+      ctx.drawImage(lc, -L.lw / 2, -L.lh / 2, L.lw, L.lh);
+      ctx.restore();
+    }
+
+    // 刀光：一道从右划到左的亮线
+    const fq = (t - flashT) / 0.22;
+    if (fq >= 0 && fq < 1) {
+      const q = fq, yy = TOPS[stage], [x0, y0] = P(400, yy - 6), [x1, y1] = P(20, yy + 26);
+      const hx = lerp(x0, x1, easeOut(q)), hy = lerp(y0, y1, easeOut(q));
+      const tx = lerp(x0, x1, easeOut(q) * 0.6), ty = lerp(y0, y1, easeOut(q) * 0.6);
+      const g = ctx.createLinearGradient(tx, ty, hx, hy);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, `rgba(255,255,255,${1 - q})`);
+      ctx.strokeStyle = g; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+    }
+
+    // 椰子水：溅出去，受重力落下
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const p = drops[i];
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      p.life -= dt * 0.9;
+      if (p.life <= 0) { drops.splice(i, 1); continue; }
+      p.vy += 1100 * dt; p.vx *= Math.pow(0.5, dt); p.x += p.vx * dt; p.y += p.vy * dt;
+      ctx.globalAlpha = clamp(p.life * 2.5, 0, 1) * fade * 0.85;
+      const g = ctx.createRadialGradient(p.x - p.r * 0.3, p.y - p.r * 0.35, p.r * 0.1, p.x, p.y, p.r);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.7, 'rgba(240,244,240,.9)');
+      g.addColorStop(1, 'rgba(190,205,200,.7)');
+      ctx.fillStyle = g;
+      const st = clamp(Math.hypot(p.vx, p.vy) / 500, 0, 0.8), a = Math.atan2(p.vy, p.vx);   // 飞得快的水珠拉长
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * (1 + st), p.r * (1 - st * 0.35), a, 0, TAU); ctx.fill();
     }
     ctx.globalAlpha = 1;
 
@@ -221,11 +312,17 @@ export function create({ root, photo, w, h, setHint, onDone }) {
       done = true;
       fadeOut(cv, 500);
       onDone();
+      surf.stop();
       setTimeout(stop, 600);
     }
   });
 
-  setHint('点一下，收起遮阳伞');
+  setHint('点一下椰子');
 
-  return { destroy() { stop(); off(); } };
+  return {
+    tap: { x: ix + BODY_CX * k, y: iy + 270 * k },     // 手势玩法里“挥一下”等于点这里（椰子正中）
+    destroy() {
+      stop(); off(); surf.stop();
+    },
+  };
 }

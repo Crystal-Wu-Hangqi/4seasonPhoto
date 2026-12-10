@@ -3,6 +3,7 @@
 // 没有这张图时退回纯代码画的水。花是叠在上面的 2D 画布。
 // 花的贴图：assets/flowers/1.png … 6.png（透明背景的单朵花）存在就用它们，否则用代码画的花。
 import { TAU, clamp, rand, easeInOut, pixelRatio, makeCanvas, onPointer, loop, fadeOut } from '../util.js';
+import { noiseLoop, drip, splash } from '../audio.js';
 
 const MAX_DROPS = 10;
 const ASSET_COUNT = 6;
@@ -383,6 +384,7 @@ export function create({ root, photo, w, h, setHint, onDone }) {
       if (finishing) return;
       Object.assign(ptr, { x: p.x, y: p.y, vx: 0, vy: 0, down: true, lastT: p.t });
       addDrop(p.x, p.y, 1.5);
+      splash(0.8); drip(1);
       paint(p.x, p.y);
       if (!touched) { touched = true; setHint(''); }
     },
@@ -413,6 +415,7 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     ptr.down = false;
     setHint('');
     addDrop(w / 2, h / 2, 2.2);
+    splash(1.4);
     for (const p of items) {
       const dx = p.x - w / 2, dy = p.y - h / 2, d = Math.hypot(dx, dy) + 1;
       p.vx += dx / d * rand(450, 800);
@@ -420,6 +423,9 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     }
   }
 
+  const swash = noiseLoop({ type: 'lowpass', freq: 300, q: 0.6 });       // 划水时很低的一层水流声垫底
+  let bubbleAcc = 0;
+  cleanups.push(() => swash.stop());
   let nextAmbient = 0.6;
   const stop = loop((dt, t) => {
     time = t;
@@ -449,6 +455,10 @@ export function create({ root, photo, w, h, setHint, onDone }) {
     const damp = Math.pow(0.06, dt);
     const speedDecay = Math.pow(0.02, dt);
     ptr.vx *= speedDecay; ptr.vy *= speedDecay;
+    const sv = ptr.down && !finishing ? clamp(Math.hypot(ptr.vx, ptr.vy) / 1500, 0, 1) : 0;
+    swash.set(sv * 0.1, 260 + sv * 260);
+    bubbleAcc += sv * dt * 26;                 // 划得越快，水泡声越密
+    while (bubbleAcc > 1) { bubbleAcc -= 1; drip(0.25 + sv * 0.5 * Math.random()); }
     for (const p of items) {
       if (ptr.down) {
         const dx = p.x - ptr.x, dy = p.y - ptr.y, d = Math.hypot(dx, dy);

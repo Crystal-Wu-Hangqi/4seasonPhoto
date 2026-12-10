@@ -133,3 +133,54 @@ h1 { font-family: var(--serif); font-weight: 600; font-size: clamp(38px, 11vw, 6
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) { .orbs i, #tap-hint.on { animation: none; } }
+
+/* ---------- 手势玩法：开关、摄像头小窗、画在最上面的手部点线 ---------- */
+#btn-hand {
+  left: auto; right: 16px; width: auto; padding: 0 15px; border-radius: 19px;
+  font-size: 12px; letter-spacing: .18em; display: none;
+}
+#play.playing #btn-hand { display: grid; }
+#btn-hand[aria-pressed="true"] { background: rgba(255,226,140,.9); color: #3a2c10; border-color: rgba(255,255,255,.7); }
+#btn-hand[data-busy] { opacity: .6; pointer-events: none; }
+#hand-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#cam {
+  position: absolute; right: 16px; top: calc(62px + var(--safe-t)); width: 78px; height: 104px; object-fit: cover;
+  transform: scaleX(-1); border-radius: 12px; border: 1px solid rgba(255,255,255,.55); background: #000;
+  box-shadow: 0 6px 18px rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity .4s ease;
+}
+#cam.on { opacity: .92; }
+
+/* ---------- 拍摄时间和地点 ---------- */
+#caption {
+  position: absolute; left: 0; right: 0; top: calc(22px + var(--safe-t)); text-align: center; padding: 0 64px;
+  font-size: 13px; letter-spacing: .14em; color: #fff; text-shadow: 0 1px 10px rgba(0,0,0,.55);
+  opacity: 0; pointer-events: none; transition: opacity .8s ease;
+}
+#caption.on { opacity: 1; }
+
+/* ---------- 我的照片 ---------- */
+.btn.link { display: block; margin: 26px auto 0; padding: 8px 12px; background: none; font-size: 13px; letter-spacing: .16em; color: rgba(38,34,29,.6); text-decoration: underline; text-underline-offset: 5px; }
+#mine { background: var(--paper); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.mine-inner { max-width: 520px; margin: 0 auto; padding: calc(70px + var(--safe-t)) 24px calc(40px + var(--safe-b)); }
+.icon-btn.dark { color: var(--ink); background: rgba(255,255,255,.5); border-color: rgba(38,34,29,.18); }
+#mine h2 { font-family: var(--serif); font-size: 28px; letter-spacing: .06em; margin: 14px 0 12px; }
+#mine .eyebrow { margin-bottom: 0; padding-left: 0; }
+.mine-sub { font-size: 14px; line-height: 1.8; color: rgba(38,34,29,.66); margin-bottom: 22px; }
+.mine-pref { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 13px; color: rgba(38,34,29,.6); }
+.mine-pref span { margin-right: 4px; }
+.mine-pref button, .mine-acts button {
+  font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(38,34,29,.22); background: rgba(255,255,255,.5); color: rgba(38,34,29,.78);
+}
+.mine-pref button.on { background: var(--ink); color: #fbf8f2; border-color: var(--ink); }
+#mine-auto { width: 100%; }
+#mine-status { min-height: 22px; margin: 14px 2px 6px; font-size: 13px; line-height: 1.7; color: rgba(38,34,29,.7); }
+#mine-list { list-style: none; }
+#mine-list li { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid rgba(38,34,29,.1); }
+#mine-list img { width: 78px; height: 104px; object-fit: cover; border-radius: 10px; background: #ddd; flex: none; }
+.mine-info { min-width: 0; flex: 1; }
+.mine-name { font-family: var(--serif); font-size: 17px; letter-spacing: .08em; }
+.mine-meta { font-size: 12.5px; line-height: 1.6; color: rgba(38,34,29,.6); margin: 5px 0 10px; }
+.mine-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mine-acts button { padding: 6px 12px; font-size: 12.5px; }
+#mine.busy .mine-acts, #mine.busy #mine-auto, #mine.busy .mine-pref { opacity: .45; pointer-events: none; }

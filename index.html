@@ -18,12 +18,15 @@
       <p class="sub">你会先拆到哪一个？</p>
       <button id="btn-random" class="btn primary">随机拆一个季节</button>
       <nav id="dots" class="dots" aria-label="直接选择季节"></nav>
+      <button id="btn-photos" class="btn link">换成我的照片</button>
     </div>
   </section>
 
   <section id="play" class="screen">
     <img id="photo" alt="这个季节的照片">
     <div id="stage"></div>
+    <canvas id="hand-layer" aria-hidden="true"></canvas>
+    <video id="cam" playsinline muted aria-hidden="true"></video>
     <div id="note">
       <p class="note-label"></p>
       <p class="note-text"></p>
@@ -32,11 +35,13 @@
         <button id="btn-mine" class="btn glass ghost">做我的 2026</button>
       </div>
     </div>
+    <p id="caption"></p>
     <div id="tap-hint">轻点照片</div>
     <div id="hint" role="status"></div>
     <button id="btn-close" class="icon-btn" aria-label="回到首页">
       <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>
     </button>
+    <button id="btn-hand" class="icon-btn" aria-pressed="false">手势</button>
     <div id="card">
       <p class="card-en"></p>
       <p class="card-name"></p>
@@ -44,8 +49,29 @@
     </div>
   </section>
 
+  <section id="mine" class="screen">
+    <div class="mine-inner">
+      <button id="mine-close" class="icon-btn dark" aria-label="回到首页">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>
+      </button>
+      <p class="eyebrow">MY 2026</p>
+      <h2>把四季换成你的照片</h2>
+      <p class="mine-sub">从相册里选一批今年的照片（越多越好），会按拍摄时间分到春夏秋冬，每个季节自动挑一张。照片只在这台设备上处理，不会上传到任何地方。</p>
+      <div id="mine-pref" class="mine-pref" aria-label="优先挑哪种照片">
+        <span>优先挑</span>
+        <button data-pref="scenery">风景</button><button data-pref="people">人物</button><button data-pref="any">都可以</button>
+      </div>
+      <button id="mine-auto" class="btn primary">从相册选一批照片</button>
+      <p id="mine-status" role="status"></p>
+      <ul id="mine-list"></ul>
+      <button id="mine-done" class="btn link">选好了，回去拆</button>
+      <input type="file" id="file-many" accept="image/*" multiple hidden>
+      <input type="file" id="file-one" accept="image/*" hidden>
+    </div>
+  </section>
+
   <div id="toast" role="status"></div>
 </main>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=1210h"></script>
 </body>
 </html>
